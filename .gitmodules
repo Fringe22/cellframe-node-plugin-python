@@ -5,3 +5,11 @@
 	path = python-dap
 	url = git@gitlab.demlabs.net:dap/python-dap.git
 	branch = feature-18297
+[submodule "cellframe-sdk"]
+	path = cellframe-sdk
+	url = git@gitlab.demlabs.net:cellframe/cellframe-sdk.git
+	branch = develop
+[submodule "dap-sdk"]
+	path = dap-sdk
+	url = git@gitlab.demlabs.net:dap/dap-sdk.git
+	branch = develop
