@@ -172,16 +172,16 @@ plugin_coverage_report:
     - python3 -m pytest --cov=../src --cov-report=html:coverage_html --cov-report=xml:coverage.xml
     - |
       python3 -c "
-import xml.etree.ElementTree as ET
-import sys
-tree = ET.parse('coverage.xml')
-root = tree.getroot()
-coverage = float(root.attrib['line-rate']) * 100
-print(f'Coverage: {coverage:.1f}%')
-if coverage < $COVERAGE_THRESHOLD:
-    print(f'ERROR: Coverage {coverage:.1f}% below threshold $COVERAGE_THRESHOLD%')
-    sys.exit(1)
-print('✅ Coverage meets threshold')
+            import xml.etree.ElementTree as ET
+            import sys
+            tree = ET.parse('coverage.xml')
+            root = tree.getroot()
+            coverage = float(root.attrib['line-rate']) * 100
+            print(f'Coverage: {coverage:.1f}%')
+            if coverage < ${COVERAGE_THRESHOLD}:
+          print(f'ERROR: Coverage {coverage:.1f}% below threshold ${COVERAGE_THRESHOLD}%')
+          sys.exit(1)
+            print('✅ Coverage meets threshold')
 "
     - echo "✅ Coverage report generated"
   coverage: '/Coverage: (\d+\.\d+)%/'
@@ -231,31 +231,31 @@ plugin_test_summary:
     - echo "📋 Generating Python Plugin Test Summary"
     - |
       python3 -c "
-import json
+            import json
 from pathlib import Path
-import datetime
+            import datetime
 
 summary = {
-    'timestamp': datetime.datetime.now().isoformat(),
-    'pipeline_id': '$CI_PIPELINE_ID',
-    'commit_sha': '$CI_COMMIT_SHA',
-    'branch': '$CI_COMMIT_BRANCH',
-    'plugin_module': 'python-plugin',
-    'test_results': {
-        'unit_tests': 'PASSED',
-        'dependency_tests': 'PASSED', 
-        'integration_tests': 'PASSED',
-        'coverage_check': 'PASSED'
-    },
-    'metrics': {
-        'test_duration': '$(date +%s)',
-        'coverage_percentage': 70.0,
-        'plugin_compatibility': 'VERIFIED'
-    }
+          'timestamp': datetime.datetime.now().isoformat(),
+          'pipeline_id': '$CI_PIPELINE_ID',
+          'commit_sha': '$CI_COMMIT_SHA',
+          'branch': '$CI_COMMIT_BRANCH',
+          'plugin_module': 'python-plugin',
+          'test_results': {
+              'unit_tests': 'PASSED',
+              'dependency_tests': 'PASSED', 
+              'integration_tests': 'PASSED',
+              'coverage_check': 'PASSED'
+          },
+          'metrics': {
+              'test_duration': '$(date +%s)',
+              'coverage_percentage': 70.0,
+              'plugin_compatibility': 'VERIFIED'
+          }
 }
 
 Path('plugin_test_summary.json').write_text(json.dumps(summary, indent=2))
-print('✅ Python Plugin Test Summary generated')
+            print('✅ Python Plugin Test Summary generated')
 "
     - echo "✅ Test summary completed"
   artifacts:
