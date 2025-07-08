@@ -170,7 +170,8 @@ plugin_coverage_report:
     - echo "📊 Generating Python Plugin Coverage Report"
     - cd tests/
     - python3 -m pytest --cov=../src --cov-report=html:coverage_html --cov-report=xml:coverage.xml
-    - python3 -c "
+    - |
+      python3 -c "
 import xml.etree.ElementTree as ET
 import sys
 tree = ET.parse('coverage.xml')
@@ -228,7 +229,8 @@ plugin_test_summary:
     - plugin_coverage_report
   script:
     - echo "📋 Generating Python Plugin Test Summary"
-    - python3 -c "
+    - |
+      python3 -c "
 import json
 from pathlib import Path
 import datetime
