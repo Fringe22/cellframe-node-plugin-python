@@ -1,21 +1,33 @@
 """
-Global pytest configuration and fixtures for CellFrame Node Python Plugin
+🧪 Pytest Configuration and Fixtures
+
+Global pytest configuration for CellFrame Node Python Plugin testing.
+Provides common fixtures and test utilities.
 """
+
 import os
 import sys
+import json
 import pytest
 import tempfile
 import shutil
 from pathlib import Path
 from unittest.mock import Mock, MagicMock
+from decimal import Decimal
 from typing import Generator, Dict, Any, Optional
 
-# Add paths for testing (adjusted for tests/ directory)
-TESTS_ROOT = Path(__file__).parent
-PLUGIN_ROOT = TESTS_ROOT.parent
-sys.path.insert(0, str(PLUGIN_ROOT / "python-cellframe"))
-sys.path.insert(0, str(PLUGIN_ROOT / "python-dap"))
-sys.path.insert(0, str(PLUGIN_ROOT / "src"))
+# Plugin root directory
+PLUGIN_ROOT = Path(__file__).parent.parent
+
+# Add python-cellframe to Python path (once, properly)
+PYTHON_CELLFRAME_PATH = str(PLUGIN_ROOT / "python-cellframe")
+if PYTHON_CELLFRAME_PATH not in sys.path:
+    sys.path.insert(0, PYTHON_CELLFRAME_PATH)
+
+# Add python-dap to Python path (once, properly)
+PYTHON_DAP_PATH = str(PLUGIN_ROOT / "python-dap") 
+if PYTHON_DAP_PATH not in sys.path:
+    sys.path.insert(0, PYTHON_DAP_PATH)
 
 # Test configuration
 pytest_plugins = ["pytest_asyncio", "pytest_mock", "pytest_benchmark"]
@@ -30,25 +42,25 @@ def plugin_root() -> Path:
 @pytest.fixture(scope="session")
 def tests_root() -> Path:
     """Root directory of tests"""
-    return TESTS_ROOT
+    return Path(__file__).parent
 
 
 @pytest.fixture(scope="session")
 def test_data_dir() -> Path:
     """Directory containing test data"""
-    return TESTS_ROOT / "fixtures" / "data"
+    return Path(__file__).parent / "fixtures" / "data"
 
 
 @pytest.fixture(scope="session")
 def test_config_dir() -> Path:
     """Directory containing test configuration"""
-    return TESTS_ROOT / "config"
+    return Path(__file__).parent / "config"
 
 
 @pytest.fixture(scope="session")
 def test_plugin_dir() -> Path:
     """Directory containing test plugins"""
-    return TESTS_ROOT / "plugin"
+    return Path(__file__).parent / "plugin"
 
 
 @pytest.fixture
@@ -62,11 +74,22 @@ def temp_dir() -> Generator[Path, None, None]:
 def mock_cellframe_sdk():
     """Mock CellFrame SDK for isolated testing"""
     with pytest.MonkeyPatch().context() as m:
-        # Mock the main SDK modules
+        # Mock the main SDK modules and functions that exist
         mock_sdk = MagicMock()
-        m.setattr("cellframe.core.context.dap_chain_net_by_name", Mock(return_value=mock_sdk))
-        m.setattr("cellframe.core.context.dap_chain_by_name", Mock(return_value=mock_sdk))
-        m.setattr("cellframe.core.context.dap_chain_wallet_open", Mock(return_value=mock_sdk))
+        
+        # Mock wallet functions from chain module
+        m.setattr("cellframe.chain.wallet.create_wallet", Mock(return_value=mock_sdk))
+        m.setattr("cellframe.chain.wallet.open_wallet", Mock(return_value=mock_sdk))
+        m.setattr("cellframe.chain.wallet.get_all_wallets", Mock(return_value=[]))
+        
+        # Mock ledger functions from chain module  
+        m.setattr("cellframe.chain.ledger.create_ledger", Mock(return_value=mock_sdk))
+        m.setattr("cellframe.chain.ledger.open_ledger", Mock(return_value=mock_sdk))
+        
+        # Mock context functions that exist
+        m.setattr("cellframe.core.context.get_context", Mock(return_value=mock_sdk))
+        m.setattr("cellframe.core.context.initialize_context", Mock(return_value=mock_sdk))
+        
         yield mock_sdk
 
 
