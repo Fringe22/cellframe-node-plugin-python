@@ -1,171 +1,266 @@
 #!/usr/bin/env python3
 """
 Test runner for CellFrame Node Python Plugin
+Automatically manages virtual environment and dependencies
 """
 import os
 import sys
 import subprocess
 import argparse
+import venv
 from pathlib import Path
 
 
-def run_command(command, cwd=None):
-    """Run command and return result"""
-    try:
-        result = subprocess.run(
-            command,
-            shell=True,
-            cwd=cwd,
-            capture_output=True,
-            text=True
-        )
-        return result.returncode, result.stdout, result.stderr
-    except Exception as e:
-        return -1, "", str(e)
+class VirtualEnvManager:
+    """Manages virtual environment for testing"""
+    
+    def __init__(self, tests_dir):
+        self.tests_dir = Path(tests_dir)
+        self.venv_dir = self.tests_dir / "venv_tests"
+        self.requirements_file = self.tests_dir / "requirements-test.txt"
+        
+        # Platform-specific paths
+        if sys.platform == "win32":
+            self.venv_python = self.venv_dir / "Scripts" / "python.exe"
+            self.venv_pip = self.venv_dir / "Scripts" / "pip.exe"
+        else:
+            self.venv_python = self.venv_dir / "bin" / "python"
+            self.venv_pip = self.venv_dir / "bin" / "pip"
+    
+    def create_venv(self):
+        """Create virtual environment"""
+        if self.venv_dir.exists():
+            print(f"📁 Virtual environment already exists at {self.venv_dir}")
+            return True
+        
+        print(f"🔧 Creating virtual environment at {self.venv_dir}")
+        try:
+            venv.create(self.venv_dir, with_pip=True)
+            print("✅ Virtual environment created successfully")
+            return True
+        except Exception as e:
+            print(f"❌ Failed to create virtual environment: {e}")
+            return False
+    
+    def install_dependencies(self):
+        """Install test dependencies in virtual environment"""
+        if not self.requirements_file.exists():
+            print(f"❌ Requirements file not found: {self.requirements_file}")
+            return False
+        
+        print("📦 Installing test dependencies in virtual environment...")
+        
+        # First upgrade pip with live output
+        print("🔄 Upgrading pip...")
+        cmd = [str(self.venv_python), "-m", "pip", "install", "--upgrade", "pip"]
+        result = self.run_venv_command(cmd, capture_output=False)
+        
+        if result.returncode != 0:
+            print(f"⚠️  Warning: Failed to upgrade pip")
+        else:
+            print("✅ Pip upgraded successfully")
+        
+        # Install requirements with live output
+        print(f"🔄 Installing dependencies from {self.requirements_file.name}...")
+        cmd = [str(self.venv_python), "-m", "pip", "install", "-r", str(self.requirements_file)]
+        result = self.run_venv_command(cmd, capture_output=False)
+        
+        if result.returncode != 0:
+            print(f"❌ Failed to install dependencies")
+            return False
+        
+        print("✅ Dependencies installed successfully")
+        return True
+    
+    def run_venv_command(self, command, cwd=None, capture_output=True, text=True):
+        """Run command in virtual environment context"""
+        if cwd is None:
+            cwd = self.tests_dir
+        
+        # Set environment variables for virtual environment
+        env = os.environ.copy()
+        env["VIRTUAL_ENV"] = str(self.venv_dir)
+        env["PATH"] = f"{self.venv_dir / 'bin'}:{env.get('PATH', '')}"
+        
+        try:
+            if isinstance(command, list):
+                result = subprocess.run(
+                    command,
+                    cwd=cwd,
+                    env=env,
+                    capture_output=capture_output,
+                    text=text
+                )
+            else:
+                result = subprocess.run(
+                    command,
+                    shell=True,
+                    cwd=cwd,
+                    env=env,
+                    capture_output=capture_output,
+                    text=text
+                )
+            return result
+        except Exception as e:
+            # Create a mock result object for errors
+            class MockResult:
+                def __init__(self, error):
+                    self.returncode = -1
+                    self.stdout = ""
+                    self.stderr = str(error)
+            return MockResult(e)
+    
+    def setup(self):
+        """Setup virtual environment and install dependencies"""
+        print("🚀 Setting up testing environment...")
+        
+        if not self.create_venv():
+            return False
+        
+        if not self.install_dependencies():
+            return False
+        
+        print("✅ Testing environment ready!")
+        return True
 
 
-def install_dependencies():
-    """Install test dependencies"""
-    print("📦 Installing test dependencies...")
+class TestRunner:
+    """Test runner with virtual environment support"""
     
-    returncode, stdout, stderr = run_command(
-        "pip install -r tests/requirements-test.txt"
-    )
+    def __init__(self, venv_manager):
+        self.venv = venv_manager
     
-    if returncode != 0:
-        print(f"❌ Failed to install dependencies: {stderr}")
-        return False
-    
-    print("✅ Dependencies installed successfully")
-    return True
-
-
-def run_tests(test_type="all", verbose=False, coverage=False, markers=None):
-    """Run tests with specified configuration"""
-    print(f"🧪 Running {test_type} tests...")
-    
-    # Change to tests directory
-    os.chdir("tests")
-    
-    # Base pytest command
-    cmd = ["python", "-m", "pytest"]
-    
-    # Add test paths based on type
-    if test_type == "unit":
-        cmd.append("unit")
-    elif test_type == "integration":
-        cmd.append("integration")
-    elif test_type == "performance":
-        cmd.append("performance")
-    elif test_type == "all":
-        cmd.extend(["unit", "integration"])
-    
-    # Add verbose flag
-    if verbose:
-        cmd.append("-v")
-    
-    # Add coverage (adjusted paths)
-    if coverage:
+    def run_tests(self, test_type="all", verbose=False, coverage=False, markers=None):
+        """Run tests with specified configuration"""
+        print(f"🧪 Running {test_type} tests...")
+        
+        # Base pytest command using virtual environment python
+        cmd = [str(self.venv.venv_python), "-m", "pytest"]
+        
+        # Add test paths based on type
+        if test_type == "unit":
+            cmd.append("unit")
+        elif test_type == "integration":
+            cmd.append("integration")
+        elif test_type == "performance":
+            cmd.append("performance")
+        elif test_type == "all":
+            cmd.extend(["unit", "integration"])
+        
+        # Add verbose flag
+        if verbose:
+            cmd.append("-v")
+        
+        # Add coverage (adjusted paths)
+        if coverage:
+            cmd.extend([
+                "--cov=../python-cellframe/cellframe",
+                "--cov=../python-dap/dap", 
+                "--cov=../src",
+                "--cov-report=html:coverage_html",
+                "--cov-report=term-missing",
+                "--cov-report=xml:coverage.xml"
+            ])
+        
+        # Add markers
+        if markers:
+            cmd.extend(["-m", markers])
+        
+        # Add output formatting
         cmd.extend([
-            "--cov=../python-cellframe/cellframe",
-            "--cov=../python-dap/dap", 
-            "--cov=../src",
-            "--cov-report=html:coverage_html",
-            "--cov-report=term-missing"
+            "--tb=short",
+            "--color=yes",
+            "--junitxml=junit.xml",
+            "--disable-warnings"
         ])
+        
+        # Run tests
+        result = self.venv.run_venv_command(cmd, capture_output=False)
+        
+        return result.returncode == 0
     
-    # Add markers
-    if markers:
-        cmd.extend(["-m", markers])
+    def run_linting(self):
+        """Run code linting"""
+        print("🔍 Running code linting...")
+        
+        success = True
+        
+        # Run flake8
+        print("  Running flake8...")
+        cmd = [str(self.venv.venv_python), "-m", "flake8", 
+               "../python-cellframe/cellframe", "../python-dap/dap", "../src/"]
+        result = self.venv.run_venv_command(cmd)
+        
+        if result.returncode != 0:
+            print(f"❌ Flake8 failed:")
+            print(result.stdout)
+            success = False
+        else:
+            print("✅ Flake8 passed")
+        
+        # Run mypy
+        print("  Running mypy...")
+        cmd = [str(self.venv.venv_python), "-m", "mypy", 
+               "../python-cellframe/cellframe", "--ignore-missing-imports"]
+        result = self.venv.run_venv_command(cmd)
+        
+        if result.returncode != 0:
+            print(f"⚠️  MyPy warnings:")
+            print(result.stdout)
+        else:
+            print("✅ MyPy passed")
+        
+        print("✅ Linting completed")
+        return success
     
-    # Add output formatting
-    cmd.extend([
-        "--tb=short",
-        "--color=yes",
-        "--junitxml=junit.xml"
-    ])
+    def run_security_checks(self):
+        """Run security checks"""
+        print("🔒 Running security checks...")
+        
+        # Check for known security issues
+        cmd = [str(self.venv.venv_python), "-m", "pip", "check"]
+        result = self.venv.run_venv_command(cmd)
+        
+        if result.returncode != 0:
+            print(f"⚠️  Dependency issues:")
+            print(result.stdout)
+        else:
+            print("✅ No dependency issues found")
+        
+        print("✅ Security checks completed")
+        return True
     
-    # Run tests
-    returncode, stdout, stderr = run_command(" ".join(cmd))
-    
-    print(stdout)
-    if stderr:
-        print(f"⚠️  Warnings/Errors: {stderr}")
-    
-    # Return to original directory
-    os.chdir("..")
-    
-    return returncode == 0
-
-
-def run_linting():
-    """Run code linting"""
-    print("🔍 Running code linting...")
-    
-    # Run flake8
-    print("  Running flake8...")
-    returncode, stdout, stderr = run_command(
-        "flake8 python-cellframe/cellframe python-dap/dap src/"
-    )
-    
-    if returncode != 0:
-        print(f"❌ Flake8 failed: {stdout}")
-        return False
-    
-    # Run mypy
-    print("  Running mypy...")
-    returncode, stdout, stderr = run_command(
-        "mypy python-cellframe/cellframe --ignore-missing-imports"
-    )
-    
-    if returncode != 0:
-        print(f"⚠️  MyPy warnings: {stdout}")
-    
-    print("✅ Linting completed")
-    return True
-
-
-def run_security_checks():
-    """Run security checks"""
-    print("🔒 Running security checks...")
-    
-    # Check for known security issues
-    returncode, stdout, stderr = run_command(
-        "python -m pip check"
-    )
-    
-    if returncode != 0:
-        print(f"⚠️  Dependency issues: {stdout}")
-    
-    print("✅ Security checks completed")
-    return True
-
-
-def generate_test_report():
-    """Generate test report"""
-    print("📊 Generating test report...")
-    
-    # Create report directory
-    report_dir = Path("tests/reports")
-    report_dir.mkdir(parents=True, exist_ok=True)
-    
-    # Change to tests directory
-    os.chdir("tests")
-    
-    # Generate HTML report
-    returncode, stdout, stderr = run_command(
-        "python -m pytest unit integration --html=reports/report.html --self-contained-html"
-    )
-    
-    # Return to original directory
-    os.chdir("..")
-    
-    if returncode == 0:
-        print("✅ Test report generated at tests/reports/report.html")
-    else:
-        print(f"❌ Failed to generate report: {stderr}")
-    
-    return returncode == 0
+    def generate_test_report(self):
+        """Generate comprehensive test report"""
+        print("📊 Generating test report...")
+        
+        # Create report directory
+        report_dir = Path("reports")
+        report_dir.mkdir(parents=True, exist_ok=True)
+        
+        # Generate HTML report with coverage
+        cmd = [str(self.venv.venv_python), "-m", "pytest", 
+               "unit", "integration", 
+               "--html=reports/report.html", 
+               "--self-contained-html",
+               "--cov=../python-cellframe/cellframe",
+               "--cov=../python-dap/dap", 
+               "--cov=../src",
+               "--cov-report=html:reports/coverage_html",
+               "--junitxml=reports/junit.xml"]
+        
+        result = self.venv.run_venv_command(cmd)
+        
+        if result.returncode == 0:
+            print("✅ Test report generated:")
+            print(f"  📄 HTML Report: {report_dir}/report.html")
+            print(f"  📈 Coverage Report: {report_dir}/coverage_html/index.html")
+            print(f"  📋 JUnit XML: {report_dir}/junit.xml")
+        else:
+            print(f"❌ Failed to generate report")
+            print(result.stderr)
+        
+        return result.returncode == 0
 
 
 def main():
@@ -192,9 +287,9 @@ def main():
         help="Run tests with specific markers"
     )
     parser.add_argument(
-        "--install-deps",
+        "--setup-only",
         action="store_true",
-        help="Install test dependencies"
+        help="Only setup virtual environment and install dependencies"
     )
     parser.add_argument(
         "--lint",
@@ -209,56 +304,90 @@ def main():
     parser.add_argument(
         "--report",
         action="store_true",
-        help="Generate test report"
+        help="Generate comprehensive test report"
     )
     parser.add_argument(
         "--all-checks",
         action="store_true",
-        help="Run all checks (tests, linting, security)"
+        help="Run all checks (tests, linting, security, report)"
+    )
+    parser.add_argument(
+        "--clean",
+        action="store_true",
+        help="Clean virtual environment and start fresh"
     )
     
     args = parser.parse_args()
     
-    # Change to plugin directory
-    plugin_dir = Path(__file__).parent
-    os.chdir(plugin_dir)
+    # Get current script directory (tests directory)
+    tests_dir = Path(__file__).parent.absolute()
     
     print("🚀 CellFrame Node Python Plugin Test Runner")
-    print("=" * 50)
+    print("=" * 60)
+    print(f"📁 Tests directory: {tests_dir}")
+    
+    # Initialize virtual environment manager
+    venv_manager = VirtualEnvManager(tests_dir)
+    
+    # Clean virtual environment if requested
+    if args.clean:
+        if venv_manager.venv_dir.exists():
+            print(f"🧹 Cleaning virtual environment at {venv_manager.venv_dir}")
+            import shutil
+            shutil.rmtree(venv_manager.venv_dir)
+            print("✅ Virtual environment cleaned")
+    
+    # Setup virtual environment
+    if not venv_manager.setup():
+        print("❌ Failed to setup testing environment")
+        sys.exit(1)
+    
+    # If setup-only requested, exit here
+    if args.setup_only:
+        print("✅ Environment setup completed")
+        sys.exit(0)
+    
+    # Initialize test runner
+    test_runner = TestRunner(venv_manager)
     
     success = True
     
-    # Install dependencies if requested
-    if args.install_deps or args.all_checks:
-        success = install_dependencies() and success
-    
     # Run linting if requested
     if args.lint or args.all_checks:
-        success = run_linting() and success
+        success = test_runner.run_linting() and success
     
     # Run security checks if requested
     if args.security or args.all_checks:
-        success = run_security_checks() and success
+        success = test_runner.run_security_checks() and success
     
-    # Run tests
+    # Run tests (default action unless only specific checks requested)
     if not args.lint and not args.security and not args.report:
-        success = run_tests(
+        success = test_runner.run_tests(
             test_type=args.type,
             verbose=args.verbose,
             coverage=args.coverage,
             markers=args.markers
         ) and success
+    elif args.all_checks:
+        success = test_runner.run_tests(
+            test_type=args.type,
+            verbose=args.verbose,
+            coverage=True,  # Always use coverage for all-checks
+            markers=args.markers
+        ) and success
     
     # Generate report if requested
     if args.report or args.all_checks:
-        success = generate_test_report() and success
+        success = test_runner.generate_test_report() and success
     
-    print("=" * 50)
+    print("=" * 60)
     if success:
         print("✅ All checks passed!")
+        print(f"🎯 Virtual environment: {venv_manager.venv_dir}")
         sys.exit(0)
     else:
         print("❌ Some checks failed!")
+        print(f"🔧 Virtual environment: {venv_manager.venv_dir}")
         sys.exit(1)
 
 
