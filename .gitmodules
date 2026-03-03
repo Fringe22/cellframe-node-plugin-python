@@ -14,3 +14,12 @@
 	path = dap-sdk
 	url = git@gitlab.demlabs.net:dap/dap-sdk.git
 	branch = release-6.0
+[submodule "tools/dap_tpl"]
+	path = tools/dap_tpl
+	url = ../../dap/dap_tpl
+[submodule "tools/stage-env"]
+	path = tools/stage-env
+	url = ../cellframe-stage-env
+[submodule "cellframe-node"]
+	path = cellframe-node
+	url = ../cellframe-node

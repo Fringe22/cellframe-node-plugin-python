@@ -1,125 +1,217 @@
-cmake_minimum_required(VERSION 3.10)
+cmake_minimum_required(VERSION 3.12)
 project(cellframe-node-plugin-python C)
 
 set(CMAKE_C_STANDARD 11)
+set(CMAKE_VERBOSE_MAKEFILE ON)
+set(CMAKE_COLOR_MAKEFILE ON)
 
 # =========================================
-# PLUGIN-PYTHON UNIVERSAL BUILD SYSTEM
+# BUILD OPTIONS
 # =========================================
-# Plugin-python по умолчанию: SHARED (динамическая библиотека)
-# НЕ линкует DAP SDK / Cellframe SDK напрямую
-# Вшивает статически python-dap и python-cellframe из субмодулей
+option(BUILD_PLUGIN_PACKAGE "Build binary plugin (.so) for cellframe-node" ON)
+option(BUILD_WITH_NODE "Build cellframe-node with embedded SDK (for e2e testing)" OFF)
+option(CELLFRAME_NO_OPTIMIZATION "Build without BMI/BMI2 CPU instructions" ON)
 
-# Build configuration
-option(BUILD_SHARED "Build plugin as shared library (default)" ON)
-option(BUILD_PLUGIN_PACKAGE "Build binary plugin package" ON)
-option(BUILD_STANDALONE_PACKAGE "Build standalone Python library package" ON)
+if(CELLFRAME_NO_OPTIMIZATION)
+    set(DAP_CRYPTO_XKCP_PLAINC ON)
+endif()
 
-if(BUILD_SHARED)
-    message("[+] Plugin-Python: Building as SHARED library (default)")
-    set(PLUGIN_LIB_TYPE SHARED)
-    set(PLUGIN_BUILD_MODE "shared")
-else()
-    message("[+] Plugin-Python: Building as STATIC library")
-    set(PLUGIN_LIB_TYPE STATIC)
-    set(PLUGIN_BUILD_MODE "static")
+add_definitions(-DDAP_NET_CLIENT_NO_SSL)
+
+if(NOT CMAKE_BUILD_TYPE)
+    set(CMAKE_BUILD_TYPE Release)
 endif()
 
 # =========================================
-# EMBEDDED STATIC DEPENDENCIES
+# PHASE 1: DAP SDK (root submodule)
 # =========================================
-# Force python-dap and python-cellframe to build as STATIC for embedding
+# Build dap-sdk FIRST so downstream projects detect TARGET dap_sdk
+message(STATUS "=========================================")
+message(STATUS "Phase 1: DAP SDK (root)")
+message(STATUS "=========================================")
 
-# Build python-dap as static (embedded in plugin)
-message("[+] Plugin-Python: Building python-dap as STATIC for embedding")
-set(BUILD_SHARED OFF CACHE BOOL "Force python-dap to static" FORCE)
+include(dap-sdk/cmake/OS_Detection.cmake)
+include(dap-sdk/cmake/PackageComponents.cmake)
+include(dap-sdk/cmake/PackageDetection.cmake)
+
+# Set DAP_TPL_DIR BEFORE dap-sdk so it picks up root's dap_tpl
+set(DAP_TPL_DIR "${CMAKE_CURRENT_SOURCE_DIR}/tools/dap_tpl" CACHE PATH "Path to dap_tpl" FORCE)
+
+set(DAPSDK_MODULES "crypto plugin io network-core network-server network-client network-link_manager global-db"
+    CACHE STRING "DAP SDK modules")
+set(BUILD_SHARED ON CACHE BOOL "Build SDK as shared" FORCE)
+set(INSTALL_DAP_SDK OFF CACHE BOOL "" FORCE)
+set(INSTALL_SDK OFF CACHE BOOL "" FORCE)
+
+add_subdirectory(dap-sdk)
+
+message(STATUS "DAP SDK configured: target dap_sdk")
+
+if(NOT EXISTS "${DAP_TPL_DIR}/dap_tpl.sh")
+    message(WARNING "dap_tpl not found at ${DAP_TPL_DIR}")
+else()
+    message(STATUS "Using dap_tpl from root: ${DAP_TPL_DIR}")
+endif()
+
+# =========================================
+# PHASE 2: CELLFRAME SDK (root submodule)
+# =========================================
+# cellframe-sdk detects TARGET dap_sdk (line 11/155) and reuses it
+message(STATUS "=========================================")
+message(STATUS "Phase 2: Cellframe SDK (root)")
+message(STATUS "=========================================")
+
+set(INSTALL_CELLFRAME_SDK OFF CACHE BOOL "" FORCE)
+
+add_subdirectory(cellframe-sdk)
+
+message(STATUS "Cellframe SDK configured: target cellframe_sdk")
+
+# =========================================
+# PHASE 3: PYTHON-DAP (root submodule)
+# =========================================
+# python-dap uses DAP_SDK_PATH + DAP_SDK_TARGET_NAME for external SDK
+message(STATUS "=========================================")
+message(STATUS "Phase 3: Python-DAP bindings (root)")
+message(STATUS "=========================================")
+
+set(DAP_SDK_PATH "${CMAKE_CURRENT_SOURCE_DIR}/dap-sdk" CACHE PATH "DAP SDK path" FORCE)
+set(DAP_SDK_TARGET_NAME "dap_sdk" CACHE STRING "DAP SDK target" FORCE)
+set(LINK_DAP_SDK_STATIC OFF CACHE BOOL "Dynamic linking" FORCE)
+
 add_subdirectory(python-dap)
 
-# Build python-cellframe as static (embedded in plugin) 
-message("[+] Plugin-Python: Building python-cellframe as STATIC for embedding")
+message(STATUS "Python-DAP configured: target python_dap")
+
+# =========================================
+# PHASE 4: PYTHON-CELLFRAME (root submodule)
+# =========================================
+# python-cellframe detects TARGET dap_sdk, cellframe_sdk, python_dap (Phase 1.2)
+message(STATUS "=========================================")
+message(STATUS "Phase 4: Python-Cellframe bindings (root)")
+message(STATUS "=========================================")
+
 add_subdirectory(python-cellframe)
 
-# Restore original BUILD_SHARED setting for plugin itself
-if(PLUGIN_BUILD_MODE STREQUAL "shared")
-    set(BUILD_SHARED ON CACHE BOOL "Restore original setting" FORCE)
-else()
-    set(BUILD_SHARED OFF CACHE BOOL "Restore original setting" FORCE)
-endif()
+message(STATUS "Python-Cellframe configured: target python_cellframe")
 
 # =========================================
-# PLUGIN SOURCE FILES
+# PHASE 5: PLUGIN BINARY (.so for dlopen)
 # =========================================
-set(PLUGIN_SOURCES
-    src/plugin_main.c
-    src/plugin_python_init.c
-)
-
-# =========================================
-# PLUGIN TARGETS
-# =========================================
-
-# Package 1: Binary Plugin for CellFrame Node (default mode)
 if(BUILD_PLUGIN_PACKAGE)
-    add_library(cellframe-node-plugin-python ${PLUGIN_LIB_TYPE} ${PLUGIN_SOURCES})
-    
-    # Embed static python-dap and python-cellframe (NO SDK linking)
-    target_link_libraries(cellframe-node-plugin-python PRIVATE python_dap python_cellframe)
-    
-    # Set plugin properties
-    if(BUILD_SHARED)
-        set_target_properties(cellframe-node-plugin-python PROPERTIES
-            POSITION_INDEPENDENT_CODE ON
-            VERSION 1.0.0
-            SOVERSION 1
-        )
-        target_compile_definitions(cellframe-node-plugin-python PRIVATE PLUGIN_BUILDING_SHARED)
-    else()
-        target_compile_definitions(cellframe-node-plugin-python PRIVATE PLUGIN_BUILDING_STATIC)
-    endif()
-    
-    message("[+] Plugin Target: cellframe-node-plugin-python (${PLUGIN_BUILD_MODE}, embeds static python-dap)")
-    
-    # Install plugin
+    message(STATUS "=========================================")
+    message(STATUS "Phase 5: Plugin binary")
+    message(STATUS "=========================================")
+
+    find_package(Python3 REQUIRED COMPONENTS Interpreter Development)
+
+    set(PLUGIN_SOURCES
+        src/plugin_main.c
+        src/plugin_python_init.c
+    )
+
+    add_library(cellframe-node-plugin-python SHARED ${PLUGIN_SOURCES})
+
+    target_include_directories(cellframe-node-plugin-python PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+        ${Python3_INCLUDE_DIRS}
+        $<TARGET_PROPERTY:dap_sdk,INTERFACE_INCLUDE_DIRECTORIES>
+    )
+
+    # python_dap and python_cellframe are MODULE libraries (Python extensions)
+    # loaded at runtime by Python, not linked at build time.
+    # The plugin links only to SDK libs and Python for C API access.
+    target_link_libraries(cellframe-node-plugin-python PRIVATE
+        dap_sdk
+        cellframe_sdk
+        ${Python3_LIBRARIES}
+    )
+
+    set_target_properties(cellframe-node-plugin-python PROPERTIES
+        POSITION_INDEPENDENT_CODE ON
+        PREFIX "lib"
+        OUTPUT_NAME "cellframe-node-plugin-python"
+        VERSION 1.0.0
+        SOVERSION 1
+    )
+
     install(TARGETS cellframe-node-plugin-python
         LIBRARY DESTINATION lib/plugins
         ARCHIVE DESTINATION lib/plugins
         RUNTIME DESTINATION bin
     )
-    
-    # Install manifest
+
     install(FILES dist/plugin-python.json
-        DESTINATION lib/plugins/manifests
+        DESTINATION lib/plugins/cellframe-node-plugin-python
+        RENAME manifest.json
     )
-endif()
 
-# Package 2: Standalone Python Library
-if(BUILD_STANDALONE_PACKAGE)
-    add_library(cellframe-standalone ${PLUGIN_LIB_TYPE} ${PLUGIN_SOURCES})
-    
-    # Embed static python-dap and python-cellframe
-    target_link_libraries(cellframe-standalone PRIVATE python_dap python_cellframe)
-    
-    message("[+] Standalone Target: cellframe-standalone (${PLUGIN_BUILD_MODE})")
-    
-    # Install standalone library
-    install(TARGETS cellframe-standalone
-        LIBRARY DESTINATION lib/python/site-packages
-        ARCHIVE DESTINATION lib/python/site-packages  
-        RUNTIME DESTINATION bin
-    )
+    message(STATUS "Plugin target: cellframe-node-plugin-python (SHARED)")
 endif()
 
 # =========================================
-# ARCHITECTURE SUMMARY
+# PHASE 6: CELLFRAME-NODE (optional, for e2e tests)
 # =========================================
-message("[+] ===========================================")
-message("[+] PLUGIN-PYTHON BUILD ARCHITECTURE:")
-message("[+] - Plugin mode: ${PLUGIN_BUILD_MODE}")
-message("[+] - Python-dap: static (embedded, NO SDK)")
-message("[+] - Python-cellframe: static (embedded, NO SDK)")
-message("[+] - DAP SDK linking: NONE (embedded via python-dap)")
-message("[+] - Cellframe SDK linking: NONE (embedded via python-cellframe)")
-message("[+] ===========================================")
+if(BUILD_WITH_NODE)
+    message(STATUS "=========================================")
+    message(STATUS "Phase 6: cellframe-node (embedded build)")
+    message(STATUS "=========================================")
 
-# CPack configuration
+    # Embedded mode: node reuses SDK targets already built above.
+    # SUPPORT_PYTHON_PLUGINS is OFF — the old integrated python-cellframe
+    # path is replaced by the new dap_plugin system (dlopen-based).
+    set(CELLFRAME_NODE_EMBEDDED ON CACHE BOOL "Node built as subdirectory, SDKs provided externally" FORCE)
+    set(SUPPORT_PYTHON_PLUGINS OFF CACHE BOOL "" FORCE)
+    set(BUILD_WITH_PYTHON_ENV OFF CACHE BOOL "" FORCE)
+
+    # Provide ReadMKFile.cmake path for the node
+    set(CELLFRAME_SDK_CMAKE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/cellframe-sdk/cmake" CACHE PATH "" FORCE)
+
+    # Node links "cellframe-sdk" (hyphen) but our target is "cellframe_sdk" (underscore)
+    if(NOT TARGET cellframe-sdk)
+        add_library(cellframe-sdk ALIAS cellframe_sdk)
+    endif()
+
+    add_subdirectory(cellframe-node)
+
+    message(STATUS "cellframe-node configured (embedded, all SDK from root)")
+endif()
+
+# =========================================
+# CPACK PACKAGING
+# =========================================
+set(CPACK_PACKAGE_NAME "cellframe-node-plugin-python")
+set(CPACK_PACKAGE_VERSION "1.0.0")
+set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Python plugins support for CellFrame Node")
+set(CPACK_PACKAGE_VENDOR "Demlabs")
+set(CPACK_PACKAGE_CONTACT "support@demlabs.net")
+
+set(CPACK_GENERATOR "DEB")
+set(CPACK_DEBIAN_PACKAGE_DEPENDS "cellframe-node (>= 6.0), python3 (>= 3.8)")
+set(CPACK_DEBIAN_PACKAGE_SECTION "python")
+set(CPACK_DEBIAN_PACKAGE_PRIORITY "optional")
+set(CPACK_DEBIAN_PACKAGE_MAINTAINER "support@demlabs.net")
+
+if(DAP_PACKAGE_OS_SUFFIX)
+    set(CPACK_PACKAGE_FILE_NAME "${CPACK_PACKAGE_NAME}_${CPACK_PACKAGE_VERSION}_${DAP_PACKAGE_OS_SUFFIX}")
+endif()
+
 include(CPack)
+
+# =========================================
+# BUILD SUMMARY
+# =========================================
+message(STATUS "=========================================")
+message(STATUS "cellframe-node-plugin-python configuration:")
+message(STATUS "  DAP SDK:          dap_sdk (SHARED, from root)")
+message(STATUS "  Cellframe SDK:    cellframe_sdk (SHARED, from root)")
+message(STATUS "  dap_tpl:          ${DAP_TPL_DIR}")
+message(STATUS "  Python-DAP:       python_dap (external SDK)")
+message(STATUS "  Python-Cellframe: python_cellframe (external SDK)")
+if(BUILD_PLUGIN_PACKAGE)
+    message(STATUS "  Plugin:           cellframe-node-plugin-python.so")
+endif()
+if(BUILD_WITH_NODE)
+    message(STATUS "  Node:             cellframe-node (embedded)")
+endif()
+message(STATUS "=========================================")
