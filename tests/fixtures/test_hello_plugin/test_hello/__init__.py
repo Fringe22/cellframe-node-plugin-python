@@ -1,16 +1,12 @@
-"""Test hello plugin — verifies that Python plugin loading works."""
+"""Test hello plugin — basic lifecycle test."""
 
-_initialized = False
+import sys
 
 
 def init():
-    global _initialized
-    _initialized = True
-    print("[test_hello] Plugin initialized successfully")
+    print(f"[test_hello] init() called, Python {sys.version}", flush=True)
     return 0
 
 
 def deinit():
-    global _initialized
-    _initialized = False
-    print("[test_hello] Plugin deinitialized")
+    print("[test_hello] deinit() called", flush=True)

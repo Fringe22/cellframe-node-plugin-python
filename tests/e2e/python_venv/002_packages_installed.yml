@@ -1,0 +1,29 @@
+# Test: Pip Packages Installed
+# Verifies that python_packages from manifest are installed into venv
+
+name: Pip Packages Installed
+description: >
+  Verify that pyyaml>=6.0 from test_venv manifest is installed into the
+  plugin's venv and the .packages_installed stamp file is created.
+tags: [e2e, plugin, venv, pip]
+
+defaults:
+  node: node1
+
+test:
+  - bash: "/opt/cellframe-node/var/cache/python-venv/test_venv/bin/pip3 show pyyaml"
+    description: "pyyaml is installed in venv"
+    expect: success
+
+  - bash: "test -f /opt/cellframe-node/var/cache/python-venv/test_venv/.packages_installed"
+    description: "Packages stamp file exists"
+    expect: success
+
+check:
+  - bash: "grep -q \"Plugin 'test_venv':.*packages installed\" /opt/cellframe-node/var/log/cellframe-node.log"
+    description: "Package installation logged"
+    expect: success
+
+  - bash: "grep -q \"Python plugin 'test_venv' init() succeeded\" /opt/cellframe-node/var/log/cellframe-node.log"
+    description: "test_venv init() succeeded (imports yaml)"
+    expect: success
