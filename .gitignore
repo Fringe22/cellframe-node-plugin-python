@@ -5,7 +5,9 @@ __pycache__/
 
 # Build directories
 build/
-dist/
+dist/*.egg
+dist/*.tar.gz
+dist/*.whl
 *.egg-info/
 
 # Test coverage

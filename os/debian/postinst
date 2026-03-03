@@ -1,0 +1,7 @@
+#!/bin/bash
+set -e
+
+VENV_CACHE_DIR="/opt/cellframe-node/var/cache/python-venv"
+mkdir -p "$VENV_CACHE_DIR"
+
+echo "cellframe-node-plugin-python installed successfully"

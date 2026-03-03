@@ -115,36 +115,73 @@ if(BUILD_PLUGIN_PACKAGE)
     target_include_directories(cellframe-node-plugin-python PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src
         ${Python3_INCLUDE_DIRS}
-        $<TARGET_PROPERTY:dap_sdk,INTERFACE_INCLUDE_DIRECTORIES>
     )
 
-    # python_dap and python_cellframe are MODULE libraries (Python extensions)
-    # loaded at runtime by Python, not linked at build time.
-    # The plugin links only to SDK libs and Python for C API access.
     target_link_libraries(cellframe-node-plugin-python PRIVATE
         dap_sdk
         cellframe_sdk
         ${Python3_LIBRARIES}
     )
 
+    # dap_plugin_binary expects: {name}.linux-common.{arch}.so (no lib prefix)
+    if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|amd64")
+        set(DAP_ARCH "x86_64")
+    elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
+        set(DAP_ARCH "arm64")
+    elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "armv7")
+        set(DAP_ARCH "arm7")
+    else()
+        set(DAP_ARCH "${CMAKE_SYSTEM_PROCESSOR}")
+    endif()
+
+    if(LINUX)
+        set(PLUGIN_FILENAME "cellframe-node-plugin-python.linux-common.${DAP_ARCH}")
+        set(PLUGIN_SUFFIX ".so")
+    elseif(APPLE)
+        set(PLUGIN_FILENAME "cellframe-node-plugin-python.darwin.${DAP_ARCH}")
+        set(PLUGIN_SUFFIX ".dylib")
+    elseif(WIN32)
+        set(PLUGIN_FILENAME "cellframe-node-plugin-python.windows.${DAP_ARCH}")
+        set(PLUGIN_SUFFIX ".dll")
+    endif()
+
     set_target_properties(cellframe-node-plugin-python PROPERTIES
         POSITION_INDEPENDENT_CODE ON
-        PREFIX "lib"
-        OUTPUT_NAME "cellframe-node-plugin-python"
-        VERSION 1.0.0
-        SOVERSION 1
+        PREFIX ""
+        OUTPUT_NAME "${PLUGIN_FILENAME}"
+        SUFFIX "${PLUGIN_SUFFIX}"
     )
 
+    set(PLUGIN_INSTALL_DIR "lib/plugins/cellframe-node-plugin-python")
+    set(PYTHON_MODULES_DIR "lib/python-modules")
+
     install(TARGETS cellframe-node-plugin-python
-        LIBRARY DESTINATION lib/plugins
-        ARCHIVE DESTINATION lib/plugins
-        RUNTIME DESTINATION bin
+        LIBRARY DESTINATION ${PLUGIN_INSTALL_DIR} COMPONENT plugin
+        RUNTIME DESTINATION ${PLUGIN_INSTALL_DIR} COMPONENT plugin
     )
 
     install(FILES dist/plugin-python.json
-        DESTINATION lib/plugins/cellframe-node-plugin-python
+        DESTINATION ${PLUGIN_INSTALL_DIR}
         RENAME manifest.json
+        COMPONENT plugin
     )
+
+    install(FILES dist/cellframe-node-plugin-python.cfg
+        DESTINATION ${PLUGIN_INSTALL_DIR}
+        COMPONENT plugin
+    )
+
+    # Python extension modules (loaded at runtime via import)
+    if(TARGET python_dap)
+        install(TARGETS python_dap
+            LIBRARY DESTINATION ${PYTHON_MODULES_DIR} COMPONENT plugin
+        )
+    endif()
+    if(TARGET python_cellframe)
+        install(TARGETS python_cellframe
+            LIBRARY DESTINATION ${PYTHON_MODULES_DIR} COMPONENT plugin
+        )
+    endif()
 
     message(STATUS "Plugin target: cellframe-node-plugin-python (SHARED)")
 endif()
@@ -180,20 +217,33 @@ endif()
 # =========================================
 # CPACK PACKAGING
 # =========================================
+set(CMAKE_INSTALL_PREFIX "/opt/cellframe-node" CACHE PATH "" FORCE)
+
 set(CPACK_PACKAGE_NAME "cellframe-node-plugin-python")
 set(CPACK_PACKAGE_VERSION "1.0.0")
 set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Python plugins support for CellFrame Node")
 set(CPACK_PACKAGE_VENDOR "Demlabs")
 set(CPACK_PACKAGE_CONTACT "support@demlabs.net")
+set(CPACK_PACKAGING_INSTALL_PREFIX "/opt/cellframe-node")
 
 set(CPACK_GENERATOR "DEB")
-set(CPACK_DEBIAN_PACKAGE_DEPENDS "cellframe-node (>= 6.0), python3 (>= 3.8)")
-set(CPACK_DEBIAN_PACKAGE_SECTION "python")
+set(CPACK_DEB_COMPONENT_INSTALL ON)
+set(CPACK_COMPONENTS_ALL plugin)
+set(CPACK_DEBIAN_PLUGIN_PACKAGE_DEPENDS "cellframe-node (>= 6.0), python3 (>= 3.8)")
+set(CPACK_DEBIAN_PLUGIN_PACKAGE_SECTION "python")
 set(CPACK_DEBIAN_PACKAGE_PRIORITY "optional")
 set(CPACK_DEBIAN_PACKAGE_MAINTAINER "support@demlabs.net")
+set(CPACK_DEBIAN_PACKAGE_ARCHITECTURE "${CMAKE_SYSTEM_PROCESSOR}")
+
+set(CPACK_DEBIAN_PACKAGE_CONTROL_EXTRA
+    "${CMAKE_CURRENT_SOURCE_DIR}/os/debian/postinst"
+    "${CMAKE_CURRENT_SOURCE_DIR}/os/debian/prerm"
+)
 
 if(DAP_PACKAGE_OS_SUFFIX)
     set(CPACK_PACKAGE_FILE_NAME "${CPACK_PACKAGE_NAME}_${CPACK_PACKAGE_VERSION}_${DAP_PACKAGE_OS_SUFFIX}")
+else()
+    set(CPACK_PACKAGE_FILE_NAME "${CPACK_PACKAGE_NAME}_${CPACK_PACKAGE_VERSION}_${CPACK_DEBIAN_PACKAGE_ARCHITECTURE}")
 endif()
 
 include(CPack)

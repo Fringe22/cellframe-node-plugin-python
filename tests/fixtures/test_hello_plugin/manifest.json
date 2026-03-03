@@ -1,0 +1,10 @@
+{
+    "name": "test_hello",
+    "version": "0.1.0",
+    "author": "Test",
+    "description": "Test hello plugin for e2e tests",
+    "type": "python",
+    "dependencies": ["cellframe-node-plugin-python"],
+    "params": [],
+    "python_packages": []
+}
