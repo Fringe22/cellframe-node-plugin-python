@@ -37,8 +37,11 @@ include(dap-sdk/cmake/PackageDetection.cmake)
 # Set DAP_TPL_DIR BEFORE dap-sdk so it picks up root's dap_tpl
 set(DAP_TPL_DIR "${CMAKE_CURRENT_SOURCE_DIR}/tools/dap_tpl" CACHE PATH "Path to dap_tpl" FORCE)
 
-set(DAPSDK_MODULES "crypto plugin io network-core network-server network-client network-link_manager global-db"
-    CACHE STRING "DAP SDK modules")
+set(_DAPSDK_MODULES "crypto plugin io network-core network-server network-client network-link_manager global-db")
+if(BUILD_CELLFRAME_SDK_TESTS)
+    set(_DAPSDK_MODULES "${_DAPSDK_MODULES} test-framework")
+endif()
+set(DAPSDK_MODULES "${_DAPSDK_MODULES}" CACHE STRING "DAP SDK modules" FORCE)
 set(BUILD_SHARED ON CACHE BOOL "Build SDK as shared" FORCE)
 if(BUILD_WITH_NODE)
     set(BUILD_STATIC ON CACHE BOOL "Build static SDK libs for node" FORCE)

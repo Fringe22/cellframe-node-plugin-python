@@ -9,7 +9,7 @@
 [submodule "cellframe-sdk"]
 	path = cellframe-sdk
 	url = git@gitlab.demlabs.net:cellframe/cellframe-sdk.git
-	branch = release-6.0
+	branch = feature/plugin-python
 [submodule "dap-sdk"]
 	path = dap-sdk
 	url = git@gitlab.demlabs.net:dap/dap-sdk.git
