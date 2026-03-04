@@ -157,11 +157,6 @@ echo "────────────────────────�
 # Check prerequisites
 info "Checking prerequisites..."
 
-if ! command -v python3 &> /dev/null; then
-    error "Python 3 is required but not installed"
-    exit 1
-fi
-
 if ! command -v docker &> /dev/null; then
     error "Docker is required but not installed"
     exit 1
@@ -181,8 +176,8 @@ PLUGIN_DEB=""
 
 if $SKIP_BUILD; then
     info "Skipping build (--skip-build)"
-    NODE_DEB=$(find "$BUILD_DIR" -maxdepth 1 -name "cellframe-node-*.deb" -not -name "*plugin*" -type f 2>/dev/null | head -n 1)
-    PLUGIN_DEB=$(find "$BUILD_DIR" -maxdepth 1 -name "cellframe-node-plugin-python*.deb" -type f 2>/dev/null | head -n 1)
+    NODE_DEB=$(find "$BUILD_DIR" -maxdepth 1 -name "cellframe-node-*.deb" -not -name "cellframe-node-plugin-*" -type f 2>/dev/null | sort | tail -n 1)
+    PLUGIN_DEB=$(find "$BUILD_DIR" -maxdepth 1 -name "cellframe-node-plugin-python_*.deb" -type f 2>/dev/null | sort | tail -n 1)
 else
     info "Building cellframe-node + python plugin..."
     mkdir -p "$BUILD_DIR"
@@ -202,21 +197,11 @@ else
         || { error "Build failed"; exit 1; }
 
     info "  Creating DEB packages..."
-
-    # Node DEB (from cellframe-node build)
-    if [ -d "$BUILD_DIR/cellframe-node" ]; then
-        pushd "$BUILD_DIR/cellframe-node" > /dev/null
-        cpack -G DEB 2>/dev/null || warning "Node DEB packaging failed (non-fatal)"
-        NODE_DEB=$(find . -maxdepth 1 -name "cellframe-node*.deb" -type f 2>/dev/null | head -n 1)
-        if [ -n "$NODE_DEB" ]; then
-            NODE_DEB="$(cd "$(dirname "$NODE_DEB")" && pwd)/$(basename "$NODE_DEB")"
-        fi
-        popd > /dev/null
-    fi
-
-    # Plugin DEB
     cpack -G DEB || warning "Plugin DEB packaging failed (non-fatal)"
-    PLUGIN_DEB=$(find "$BUILD_DIR" -maxdepth 1 -name "cellframe-node-plugin-python*.deb" -type f 2>/dev/null | head -n 1)
+    cpack -G DEB --config cellframe-node/CPackConfig.cmake || warning "Node DEB packaging failed (non-fatal)"
+
+    NODE_DEB=$(find "$BUILD_DIR" -maxdepth 1 -name "cellframe-node-*.deb" -not -name "cellframe-node-plugin-*" -type f 2>/dev/null | sort | tail -n 1)
+    PLUGIN_DEB=$(find "$BUILD_DIR" -maxdepth 1 -name "cellframe-node-plugin-python_*.deb" -type f 2>/dev/null | sort | tail -n 1)
 
     cd "$PROJECT_ROOT"
 fi
@@ -233,23 +218,22 @@ else
     warning "No plugin DEB found — plugin installation tests will be skipped"
 fi
 
-# Update stage-env.cfg with local paths
+# Update stage-env.cfg with local paths (node DEB + plugin DEB)
 if [ -f "$STAGE_ENV_CONFIG" ]; then
-    info "Updating stage-env.cfg..."
-    python3 -c "
-import configparser
-config = configparser.ConfigParser()
-config.read('$STAGE_ENV_CONFIG')
+    info "Updating stage-env.cfg with build paths..."
 
-if '$NODE_DEB':
-    if not config.has_section('node_source'):
-        config.add_section('node_source')
-    config.set('node_source', 'type', 'local')
-    config.set('node_source', 'local_path', '$NODE_DEB')
+    if [ -n "$NODE_DEB" ]; then
+        # node_source local_path is relative to stage-env dir (tools/stage-env)
+        NODE_DEB_REL=$(realpath --relative-to="$STAGE_ENV_DIR" "$NODE_DEB" 2>/dev/null || echo "$NODE_DEB")
+        sed -i "s|^local_path = .*|local_path = $NODE_DEB_REL|" "$STAGE_ENV_CONFIG"
+    fi
 
-with open('$STAGE_ENV_CONFIG', 'w') as f:
-    config.write(f)
-" || warning "Failed to update stage-env.cfg"
+    if [ -n "$PLUGIN_DEB" ]; then
+        # extra_packages paths are relative to project root
+        PLUGIN_DEB_REL=$(realpath --relative-to="$PROJECT_ROOT" "$PLUGIN_DEB" 2>/dev/null || echo "$PLUGIN_DEB")
+        sed -i "s|^local_plugin = .*|local_plugin = $PLUGIN_DEB_REL|" "$STAGE_ENV_CONFIG"
+    fi
+
     success "stage-env.cfg updated"
 fi
 
@@ -288,12 +272,17 @@ popd > /dev/null
 if [ $TEST_EXIT -eq 0 ]; then
     success "Stage environment started"
 
-    # Install plugin DEB into containers if available
-    if [ -n "$PLUGIN_DEB" ]; then
-        info "Installing plugin DEB into containers..."
-        pushd "$STAGE_ENV_DIR" > /dev/null
-        # TODO: stage-env may support deb_urls or custom install commands
-        popd > /dev/null
+    # Deploy test fixtures into all node containers
+    if [ -d "$FIXTURES_DIR" ]; then
+        info "Deploying test fixtures into containers..."
+        CONTAINERS=$(sg docker -c "docker ps --filter 'label=com.docker.compose.project=cellframe-stage' --format '{{.Names}}'" 2>/dev/null || true)
+        for container in $CONTAINERS; do
+            if [[ "$container" == *"node"* ]]; then
+                sg docker -c "docker exec $container mkdir -p /opt/cellframe-node/share/test-fixtures"
+                sg docker -c "docker cp $FIXTURES_DIR/. $container:/opt/cellframe-node/share/test-fixtures/"
+                success "  Fixtures deployed to $container"
+            fi
+        done
     fi
 
     # Collect test directories

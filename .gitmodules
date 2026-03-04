@@ -23,3 +23,6 @@
 [submodule "cellframe-node"]
 	path = cellframe-node
 	url = ../cellframe-node
+[submodule "deps/cpython"]
+	path = deps/cpython
+	url = https://github.com/python/cpython.git

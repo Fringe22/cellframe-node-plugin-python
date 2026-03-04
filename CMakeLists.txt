@@ -40,6 +40,9 @@ set(DAP_TPL_DIR "${CMAKE_CURRENT_SOURCE_DIR}/tools/dap_tpl" CACHE PATH "Path to 
 set(DAPSDK_MODULES "crypto plugin io network-core network-server network-client network-link_manager global-db"
     CACHE STRING "DAP SDK modules")
 set(BUILD_SHARED ON CACHE BOOL "Build SDK as shared" FORCE)
+if(BUILD_WITH_NODE)
+    set(BUILD_STATIC ON CACHE BOOL "Build static SDK libs for node" FORCE)
+endif()
 set(INSTALL_DAP_SDK OFF CACHE BOOL "" FORCE)
 set(INSTALL_SDK OFF CACHE BOOL "" FORCE)
 
@@ -66,6 +69,17 @@ set(INSTALL_CELLFRAME_SDK OFF CACHE BOOL "" FORCE)
 add_subdirectory(cellframe-sdk)
 
 message(STATUS "Cellframe SDK configured: target cellframe_sdk")
+
+# =========================================
+# CPython static build from source
+# =========================================
+# Must come BEFORE python-dap/python-cellframe/plugin so that
+# Python3_INCLUDE_DIRS, Python3_LIBRARIES, Python3_SOABI are set.
+message(STATUS "=========================================")
+message(STATUS "Building CPython from source (static)")
+message(STATUS "=========================================")
+
+include(cmake/BuildCPython.cmake)
 
 # =========================================
 # PHASE 3: PYTHON-DAP (root submodule)
@@ -103,14 +117,13 @@ if(BUILD_PLUGIN_PACKAGE)
     message(STATUS "Phase 5: Plugin binary")
     message(STATUS "=========================================")
 
-    find_package(Python3 REQUIRED COMPONENTS Interpreter Development)
-
     set(PLUGIN_SOURCES
         src/plugin_main.c
         src/plugin_python_init.c
     )
 
     add_library(cellframe-node-plugin-python SHARED ${PLUGIN_SOURCES})
+    add_dependencies(cellframe-node-plugin-python cpython_build)
 
     target_include_directories(cellframe-node-plugin-python PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src
@@ -135,13 +148,13 @@ if(BUILD_PLUGIN_PACKAGE)
     endif()
 
     if(LINUX)
-        set(PLUGIN_FILENAME "cellframe-node-plugin-python.linux-common.${DAP_ARCH}")
+        set(PLUGIN_FILENAME "plugin-python.linux-common.${DAP_ARCH}")
         set(PLUGIN_SUFFIX ".so")
     elseif(APPLE)
-        set(PLUGIN_FILENAME "cellframe-node-plugin-python.darwin.${DAP_ARCH}")
+        set(PLUGIN_FILENAME "plugin-python.darwin.${DAP_ARCH}")
         set(PLUGIN_SUFFIX ".dylib")
     elseif(WIN32)
-        set(PLUGIN_FILENAME "cellframe-node-plugin-python.windows.${DAP_ARCH}")
+        set(PLUGIN_FILENAME "plugin-python.windows.${DAP_ARCH}")
         set(PLUGIN_SUFFIX ".dll")
     endif()
 
@@ -152,8 +165,9 @@ if(BUILD_PLUGIN_PACKAGE)
         SUFFIX "${PLUGIN_SUFFIX}"
     )
 
-    set(PLUGIN_INSTALL_DIR "lib/plugins/cellframe-node-plugin-python")
+    set(PLUGIN_INSTALL_DIR "lib/plugins/plugin-python")
     set(PYTHON_MODULES_DIR "lib/python-modules")
+    set(PYTHON_STDLIB_INSTALL_DIR "lib/python${CPYTHON_VERSION}")
 
     install(TARGETS cellframe-node-plugin-python
         LIBRARY DESTINATION ${PLUGIN_INSTALL_DIR} COMPONENT plugin
@@ -166,7 +180,7 @@ if(BUILD_PLUGIN_PACKAGE)
         COMPONENT plugin
     )
 
-    install(FILES dist/cellframe-node-plugin-python.cfg
+    install(FILES dist/plugin-python.cfg
         DESTINATION ${PLUGIN_INSTALL_DIR}
         COMPONENT plugin
     )
@@ -183,7 +197,27 @@ if(BUILD_PLUGIN_PACKAGE)
         )
     endif()
 
-    message(STATUS "Plugin target: cellframe-node-plugin-python (SHARED)")
+    # Bundled Python standard library (from CPython source)
+    install(DIRECTORY "${CPYTHON_STDLIB_DIR}/"
+        DESTINATION "${PYTHON_STDLIB_INSTALL_DIR}"
+        COMPONENT plugin
+        PATTERN "test" EXCLUDE
+        PATTERN "tests" EXCLUDE
+        PATTERN "idle_test" EXCLUDE
+        PATTERN "tkinter" EXCLUDE
+        PATTERN "turtledemo" EXCLUDE
+        PATTERN "__pycache__" EXCLUDE
+        PATTERN "*.pyc" EXCLUDE
+    )
+
+    target_compile_definitions(cellframe-node-plugin-python PRIVATE
+        CPYTHON_STDLIB_REL_PATH="${PYTHON_STDLIB_INSTALL_DIR}"
+        CPYTHON_INSTALL_PREFIX="${CMAKE_INSTALL_PREFIX}"
+        CPYTHON_VERSION_STR="${CPYTHON_VERSION}"
+    )
+
+    message(STATUS "Plugin target: plugin-python (SHARED)")
+    message(STATUS "  Bundled stdlib: ${PYTHON_STDLIB_INSTALL_DIR}")
 endif()
 
 # =========================================
@@ -194,17 +228,12 @@ if(BUILD_WITH_NODE)
     message(STATUS "Phase 6: cellframe-node (embedded build)")
     message(STATUS "=========================================")
 
-    # Embedded mode: node reuses SDK targets already built above.
-    # SUPPORT_PYTHON_PLUGINS is OFF — the old integrated python-cellframe
-    # path is replaced by the new dap_plugin system (dlopen-based).
     set(CELLFRAME_NODE_EMBEDDED ON CACHE BOOL "Node built as subdirectory, SDKs provided externally" FORCE)
     set(SUPPORT_PYTHON_PLUGINS OFF CACHE BOOL "" FORCE)
     set(BUILD_WITH_PYTHON_ENV OFF CACHE BOOL "" FORCE)
 
-    # Provide ReadMKFile.cmake path for the node
     set(CELLFRAME_SDK_CMAKE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/cellframe-sdk/cmake" CACHE PATH "" FORCE)
 
-    # Node links "cellframe-sdk" (hyphen) but our target is "cellframe_sdk" (underscore)
     if(NOT TARGET cellframe-sdk)
         add_library(cellframe-sdk ALIAS cellframe_sdk)
     endif()
@@ -229,22 +258,25 @@ set(CPACK_PACKAGING_INSTALL_PREFIX "/opt/cellframe-node")
 set(CPACK_GENERATOR "DEB")
 set(CPACK_DEB_COMPONENT_INSTALL ON)
 set(CPACK_COMPONENTS_ALL plugin)
-set(CPACK_DEBIAN_PLUGIN_PACKAGE_DEPENDS "cellframe-node (>= 6.0), python3 (>= 3.8)")
-set(CPACK_DEBIAN_PLUGIN_PACKAGE_SECTION "python")
+
 set(CPACK_DEBIAN_PACKAGE_PRIORITY "optional")
 set(CPACK_DEBIAN_PACKAGE_MAINTAINER "support@demlabs.net")
 set(CPACK_DEBIAN_PACKAGE_ARCHITECTURE "${CMAKE_SYSTEM_PROCESSOR}")
 
-set(CPACK_DEBIAN_PACKAGE_CONTROL_EXTRA
+if(DAP_PACKAGE_OS_SUFFIX)
+    set(_pkg_suffix "${DAP_PACKAGE_OS_SUFFIX}")
+else()
+    set(_pkg_suffix "${CPACK_DEBIAN_PACKAGE_ARCHITECTURE}")
+endif()
+
+set(CPACK_DEBIAN_PLUGIN_PACKAGE_NAME "${CPACK_PACKAGE_NAME}")
+set(CPACK_DEBIAN_PLUGIN_PACKAGE_DEPENDS "cellframe-node (>= 6.0)")
+set(CPACK_DEBIAN_PLUGIN_PACKAGE_SECTION "python")
+set(CPACK_DEBIAN_PLUGIN_FILE_NAME "${CPACK_PACKAGE_NAME}_${CPACK_PACKAGE_VERSION}_${_pkg_suffix}.deb")
+set(CPACK_DEBIAN_PLUGIN_PACKAGE_CONTROL_EXTRA
     "${CMAKE_CURRENT_SOURCE_DIR}/os/debian/postinst"
     "${CMAKE_CURRENT_SOURCE_DIR}/os/debian/prerm"
 )
-
-if(DAP_PACKAGE_OS_SUFFIX)
-    set(CPACK_PACKAGE_FILE_NAME "${CPACK_PACKAGE_NAME}_${CPACK_PACKAGE_VERSION}_${DAP_PACKAGE_OS_SUFFIX}")
-else()
-    set(CPACK_PACKAGE_FILE_NAME "${CPACK_PACKAGE_NAME}_${CPACK_PACKAGE_VERSION}_${CPACK_DEBIAN_PACKAGE_ARCHITECTURE}")
-endif()
 
 include(CPack)
 
@@ -259,7 +291,7 @@ message(STATUS "  dap_tpl:          ${DAP_TPL_DIR}")
 message(STATUS "  Python-DAP:       python_dap (external SDK)")
 message(STATUS "  Python-Cellframe: python_cellframe (external SDK)")
 if(BUILD_PLUGIN_PACKAGE)
-    message(STATUS "  Plugin:           cellframe-node-plugin-python.so")
+    message(STATUS "  Plugin:           plugin-python.so")
 endif()
 if(BUILD_WITH_NODE)
     message(STATUS "  Node:             cellframe-node (embedded)")

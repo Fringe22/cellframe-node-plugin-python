@@ -8,8 +8,21 @@
 
 #include <Python.h>
 #include <sys/stat.h>
+#include <wchar.h>
 
 #define LOG_TAG "plugin-python-init"
+
+#ifndef CPYTHON_INSTALL_PREFIX
+#define CPYTHON_INSTALL_PREFIX "/opt/cellframe-node"
+#endif
+
+#ifndef CPYTHON_STDLIB_REL_PATH
+#define CPYTHON_STDLIB_REL_PATH "lib/python3.12"
+#endif
+
+#ifndef CPYTHON_VERSION_STR
+#define CPYTHON_VERSION_STR "3.12"
+#endif
 
 typedef struct python_packages {
     char **items;
@@ -61,6 +74,18 @@ static void s_sys_path_append(const char *a_path)
  */
 static void s_setup_sys_path(dap_config_t *a_config)
 {
+    const char *l_prefix = CPYTHON_INSTALL_PREFIX;
+    if (a_config) {
+        const char *l_cfg_prefix = dap_config_get_item_str(a_config, "python", "home");
+        if (l_cfg_prefix)
+            l_prefix = l_cfg_prefix;
+    }
+
+    char *l_default_modules_path = dap_strdup_printf("%s/lib/python-modules", l_prefix);
+    s_sys_path_append(l_default_modules_path);
+    log_it(L_INFO, "Added default modules path: %s", l_default_modules_path);
+    DAP_DELETE(l_default_modules_path);
+
     const char *l_python_modules_path = NULL;
     if (a_config)
         l_python_modules_path = dap_config_get_item_str(a_config, "python", "modules_path");
@@ -83,6 +108,8 @@ static void s_setup_sys_path(dap_config_t *a_config)
  * Initialize the Python interpreter, configure paths,
  * and register the "python" plugin type.
  */
+static wchar_t s_python_home[PATH_MAX] = {0};
+
 int plugin_python_init(dap_config_t *a_config, char **a_error_str)
 {
     s_config = a_config;
@@ -90,7 +117,21 @@ int plugin_python_init(dap_config_t *a_config, char **a_error_str)
     if (Py_IsInitialized()) {
         log_it(L_WARNING, "Python interpreter already initialized");
     } else {
-        log_it(L_INFO, "Initializing Python interpreter...");
+        const char *l_prefix = CPYTHON_INSTALL_PREFIX;
+        if (a_config) {
+            const char *l_cfg_prefix = dap_config_get_item_str(a_config, "python", "home");
+            if (l_cfg_prefix)
+                l_prefix = l_cfg_prefix;
+        }
+
+        mbstowcs(s_python_home, l_prefix, PATH_MAX - 1);
+        Py_SetPythonHome(s_python_home);
+
+        char *l_stdlib_path = dap_strdup_printf("%s/%s", l_prefix, CPYTHON_STDLIB_REL_PATH);
+        log_it(L_INFO, "Python home: %s, stdlib: %s", l_prefix, l_stdlib_path);
+        DAP_DELETE(l_stdlib_path);
+
+        log_it(L_INFO, "Initializing embedded Python %s interpreter...", CPYTHON_VERSION_STR);
         Py_InitializeEx(0);
 
         if (!Py_IsInitialized()) {
@@ -99,7 +140,7 @@ int plugin_python_init(dap_config_t *a_config, char **a_error_str)
             return -1;
         }
 
-        log_it(L_INFO, "Python %s initialized", Py_GetVersion());
+        log_it(L_INFO, "Python %s initialized (embedded, static)", Py_GetVersion());
     }
 
     s_setup_sys_path(a_config);
