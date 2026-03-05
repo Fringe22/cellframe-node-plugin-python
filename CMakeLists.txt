@@ -30,6 +30,7 @@ message(STATUS "=========================================")
 message(STATUS "Phase 1: DAP SDK (root)")
 message(STATUS "=========================================")
 
+include(dap-sdk/cmake/DapBuild.cmake)
 include(dap-sdk/cmake/OS_Detection.cmake)
 include(dap-sdk/cmake/PackageComponents.cmake)
 include(dap-sdk/cmake/PackageDetection.cmake)

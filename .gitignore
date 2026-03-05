@@ -42,5 +42,6 @@ Thumbs.db
 *.tmp
 *.temp
 
+cache/
 # Local configuration
-local_config.json 
+local_config.json tests/.#stage-env.cfg
