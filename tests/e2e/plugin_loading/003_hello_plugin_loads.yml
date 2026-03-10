@@ -1,0 +1,34 @@
+# Test: Hello Python Plugin Loads
+# Verifies a basic Python plugin (test_hello) loads and init() runs
+
+name: Hello Python Plugin Loads
+description: >
+  Deploy test_hello fixture plugin and verify it loads via the "python"
+  plugin type, imports the module, and calls init().
+tags: [e2e, plugin, python, hello]
+
+defaults:
+  node: node1
+
+setup:
+  - bash: |
+      mkdir -p /opt/cellframe-node/var/lib/plugins/test_hello/test_hello
+      cp /opt/cellframe-node/share/test-fixtures/test_hello_plugin/manifest.json \
+         /opt/cellframe-node/var/lib/plugins/test_hello/
+      cp /opt/cellframe-node/share/test-fixtures/test_hello_plugin/test_hello/__init__.py \
+         /opt/cellframe-node/var/lib/plugins/test_hello/test_hello/
+    description: "Deploy test_hello plugin fixture"
+
+test:
+  - bash: "grep -q \"Python plugin 'test_hello' init() succeeded\" /opt/cellframe-node/var/log/cellframe-node.log"
+    description: "test_hello init() succeeded"
+    expect: success
+
+  - bash: "grep -q \"Python plugin 'test_hello' loaded\" /opt/cellframe-node/var/log/cellframe-node.log"
+    description: "test_hello loaded"
+    expect: success
+
+check:
+  - bash: "! grep -q \"Failed to import Python module 'test_hello'\" /opt/cellframe-node/var/log/cellframe-node.log"
+    description: "No import failure for test_hello"
+    expect: success

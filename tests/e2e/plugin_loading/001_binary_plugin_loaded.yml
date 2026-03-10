@@ -1,0 +1,25 @@
+# Test: Binary Plugin Loaded
+# Verifies the .so plugin binary is loaded by dap_plugin_binary
+
+name: Binary Plugin Loaded
+description: >
+  Verify that cellframe-node-plugin-python.so is loaded by the node's
+  plugin system (dap_plugin_binary) and plugin_init() succeeds.
+tags: [e2e, plugin, binary]
+
+defaults:
+  node: node1
+
+test:
+  - bash: "grep -q 'Cellframe Python plugin loaded successfully' /opt/cellframe-node/var/log/cellframe-node.log"
+    description: "Binary plugin loaded message in node log"
+    expect: success
+
+  - bash: "grep -q \"Plugin type 'python' registered\" /opt/cellframe-node/var/log/cellframe-node.log"
+    description: "Python plugin type registered"
+    expect: success
+
+check:
+  - bash: "grep -c 'plugin-python' /opt/cellframe-node/var/log/cellframe-node.log"
+    description: "Plugin log entries exist"
+    expect: success

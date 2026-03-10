@@ -1,0 +1,10 @@
+# E2E Suite: Python Plugin Loading
+# Verifies that the binary plugin and Python plugin type load correctly
+
+suite: "Python Plugin Loading"
+description: "End-to-end tests for Python plugin loading lifecycle"
+tags: [e2e, plugin, loading]
+version: "1.0"
+
+network:
+  topology: default

@@ -1,0 +1,9 @@
+{
+    "name": "test_venv",
+    "version": "1.0.0",
+    "author": "Test",
+    "description": "Plugin with python_packages for venv validation",
+    "type": "python",
+    "dependencies": ["cellframe-node-plugin-python"],
+    "python_packages": ["pyyaml>=6.0"]
+}

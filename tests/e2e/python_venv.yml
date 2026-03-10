@@ -1,0 +1,10 @@
+# E2E Suite: Python Venv Management
+# Verifies per-plugin virtual environment creation and package installation
+
+suite: "Python Venv Management"
+description: "End-to-end tests for per-plugin venv and pip dependency management"
+tags: [e2e, plugin, venv, pip]
+version: "1.0"
+
+network:
+  topology: default

@@ -1,0 +1,7 @@
+# Runtime artifacts
+testing/
+__pycache__/
+*.pyc
+
+# Build output
+*.deb
