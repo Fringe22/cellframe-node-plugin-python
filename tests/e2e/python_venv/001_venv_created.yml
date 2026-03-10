@@ -1,0 +1,38 @@
+# Test: Venv Created for Plugin with Dependencies
+# Verifies venv is created when manifest specifies python_packages
+
+name: Venv Created for Plugin
+description: >
+  Deploy test_venv plugin (which declares python_packages: ["pyyaml>=6.0"])
+  and verify a venv is created at the expected path with pip available.
+tags: [e2e, plugin, venv]
+
+defaults:
+  node: node1
+
+setup:
+  - bash: |
+      mkdir -p /opt/cellframe-node/var/lib/plugins/test_venv/test_venv
+      cp /opt/cellframe-node/share/test-fixtures/test_venv_plugin/manifest.json \
+         /opt/cellframe-node/var/lib/plugins/test_venv/
+      cp /opt/cellframe-node/share/test-fixtures/test_venv_plugin/test_venv/__init__.py \
+         /opt/cellframe-node/var/lib/plugins/test_venv/test_venv/
+    description: "Deploy test_venv plugin fixture"
+
+test:
+  - bash: "test -d /opt/cellframe-node/var/cache/python-venv/test_venv"
+    description: "Venv directory created"
+    expect: success
+
+  - bash: "test -x /opt/cellframe-node/var/cache/python-venv/test_venv/bin/python3"
+    description: "Venv python3 binary exists and is executable"
+    expect: success
+
+  - bash: "test -x /opt/cellframe-node/var/cache/python-venv/test_venv/bin/pip3"
+    description: "Venv pip3 binary exists"
+    expect: success
+
+check:
+  - bash: "grep -q \"Plugin 'test_venv': venv created\" /opt/cellframe-node/var/log/cellframe-node.log"
+    description: "Venv creation logged"
+    expect: success

@@ -1,0 +1,9 @@
+{
+    "name": "cellframe-node-plugin-python",
+    "version": "1.0.0",
+    "author": "Dmitriy Gerasimov <dmitriy.gerasimov@demlabs.net>",
+    "description": "Python plugins support for CellFrame Node. Provides Python interpreter, plugin type 'python', and cellframe/dap SDK bindings.",
+    "type": "binary",
+    "dependencies": [],
+    "params": []
+}

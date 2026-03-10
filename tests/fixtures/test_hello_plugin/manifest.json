@@ -1,0 +1,8 @@
+{
+    "name": "test_hello",
+    "version": "1.0.0",
+    "author": "Test",
+    "description": "Basic Python plugin for testing — verifies import and init()/deinit() lifecycle",
+    "type": "python",
+    "dependencies": ["cellframe-node-plugin-python"]
+}
